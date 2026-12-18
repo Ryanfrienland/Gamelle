@@ -13,32 +13,7 @@ JOURS = ["Lundi", "Mardi", "Mercredi", "Jeudi", "Vendredi"]
 COULEURS = {1: "#2E9E4F", 2: "#F28C28"}  # Menu 1 = vert, Menu 2 = orange
 EMOJI = {1: "🟢", 2: "🟠"}
 
-SCHEMA_PG = """
-CREATE TABLE IF NOT EXISTS entreprises (
-    id SERIAL PRIMARY KEY,
-    nom TEXT UNIQUE NOT NULL
-);
-CREATE TABLE IF NOT EXISTS menus (
-    id SERIAL PRIMARY KEY,
-    semaine DATE NOT NULL,
-    jour INT NOT NULL CHECK (jour BETWEEN 0 AND 4),
-    numero INT NOT NULL CHECK (numero IN (1, 2)),
-    description TEXT NOT NULL,
-    UNIQUE (semaine, jour, numero)
-);
-CREATE TABLE IF NOT EXISTS commandes (
-    id SERIAL PRIMARY KEY,
-    entreprise_id INT NOT NULL REFERENCES entreprises(id) ON DELETE CASCADE,
-    semaine DATE NOT NULL,
-    jour INT NOT NULL CHECK (jour BETWEEN 0 AND 4),
-    numero INT NOT NULL CHECK (numero IN (1, 2)),
-    quantite INT NOT NULL DEFAULT 0 CHECK (quantite >= 0),
-    UNIQUE (entreprise_id, semaine, jour, numero)
-);
-"""
-SCHEMA_SQLITE = SCHEMA_PG.replace("SERIAL PRIMARY KEY", "INTEGER PRIMARY KEY AUTOINCREMENT").replace("DATE NOT NULL", "TEXT NOT NULL")
-
-def secret(nnom):
+def secret(nom):
     try:
         return st.secrets.get(nom)
     except Exception:

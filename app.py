@@ -5,6 +5,9 @@ from pathlib import Path
 
 import pandas as pd
 import streamlit as st
+from urllib.parse import quote_plus
+print(quote_plus("Gamelles 23@"))
+# 输出: Gamelles%2023%40
 
 st.set_page_config(page_title="Gamelles", page_icon="🍱", layout="centered")
 

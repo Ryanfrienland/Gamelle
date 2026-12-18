@@ -1,63 +1,42 @@
 import datetime as dt
 
-import sqlite3
-from pathlib import Path
-
 import pandas as pd
 import streamlit as st
-from urllib.parse import quote_plus
-print(quote_plus("Gamelles 23@"))
-# 输出: Gamelles%2023%40
+import psycopg2
 
 st.set_page_config(page_title="Gamelles", page_icon="🍱", layout="centered")
 
 # ---------- Réglages ----------
 JOURS = ["Lundi", "Mardi", "Mercredi", "Jeudi", "Vendredi"]
-COULEURS = {1: "#2E9E4F", 2: "#F28C28"}  # Menu 1 = vert, Menu 2 = orange
+COULEURS = {1: "#2E9E4F", 2: "#F28C28"}
 EMOJI = {1: "🟢", 2: "🟠"}
+
 
 def secret(nom):
     try:
         return st.secrets.get(nom)
     except Exception:
         return None
-    
+
+
 DATABASE_URL = secret("DATABASE_URL")
-USE_PG = bool(DATABASE_URL)
-DB_PATH = Path("gamelles_local.db")
+
+if not DATABASE_URL:
+    st.error("⚠️ DATABASE_URL manquant dans les secrets Streamlit.")
+    st.stop()
+
+
 def run(sql, params=None, fetch=False):
     params = tuple(p.isoformat() if isinstance(p, dt.date) else p for p in (params or ()))
-    if USE_PG:
-        import psycopg2
-
-        conn = psycopg2.connect(DATABASE_URL)
-        try:
-            with conn:
-                with conn.cursor() as cur:
-                    cur.execute(sql, params)
-                    if fetch:
-                        return cur.fetchall()
-        finally:
-            conn.close()
-    else:
-        conn = sqlite3.connect(DB_PATH)
-        conn.execute("PRAGMA foreign_keys = ON")
-        try:
-            with conn:
-                cur = conn.execute(sql.replace("%s", "?"), params)
+    conn = psycopg2.connect(DATABASE_URL)
+    try:
+        with conn:
+            with conn.cursor() as cur:
+                cur.execute(sql, params)
                 if fetch:
                     return cur.fetchall()
-        finally:
-            conn.close()
-
-
-@st.cache_resource
-def init_db():
-    schema = SCHEMA_PG if USE_PG else SCHEMA_SQLITE
-    for stmt in schema.split(";"):
-        if stmt.strip():
-            run(stmt)
-    return True
+    finally:
+        conn.close()
 
 
 # ---------- Utilitaires ----------
@@ -71,7 +50,6 @@ def pastille(numero, texte=None):
 
 def choisir_semaine():
     today = dt.date.today()
-    # le week-end, on prépare la semaine suivante
     defaut = today + dt.timedelta(days=(7 - today.weekday())) if today.weekday() >= 5 else today
     d = st.date_input("Semaine (choisis n'importe quel jour)", defaut)
     lundi = d - dt.timedelta(days=d.weekday())
@@ -238,9 +216,6 @@ def page_dashboard():
 
 
 # ---------- Main ----------
-init_db()
-if not USE_PG:
-    st.sidebar.warning("Mode test : base SQLite locale")
 if check_password():
     page = st.sidebar.radio("Menu", ["📊 Tableau de bord", "📝 Commandes", "🍽️ Menus"])
     if page.startswith("📊"):

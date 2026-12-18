@@ -197,8 +197,8 @@ def aujourdhui():
     return maintenant().date()
 
 
-def flash(message):
-    st.session_state["_flash"] = message
+def flash(message, icone="✅"):
+    st.session_state["_flash"] = (message, icone)
 
 
 def version():
@@ -495,48 +495,94 @@ def page_entreprise(semaine, user):
 # =====================================================================
 # Pages admin
 # =====================================================================
+def limite_par_defaut(semaine):
+    return dt.datetime.combine(semaine - dt.timedelta(days=1), dt.time(18, 0))
+
+
+def changer_publication(semaine):
+    """Appelé dès que l'interrupteur change : l'effet est immédiat."""
+    cle = f"pub_{semaine}"
+    pub = st.session_state[cle]
+    if pub and not charger_menus(semaine):
+        st.session_state[cle] = False
+        flash("Enregistre d'abord au moins un menu avant de publier.", "⚠️")
+        return
+    ecrire(
+        (
+            """INSERT INTO semaines (semaine, publiee) VALUES (%s,%s)
+               ON CONFLICT (semaine) DO UPDATE SET publiee = EXCLUDED.publiee""",
+            [(semaine, pub)],
+        )
+    )
+    flash(
+        "Menus publiés : les entreprises peuvent commander."
+        if pub
+        else "Menus retirés : les entreprises ne les voient plus."
+    )
+
+
+def changer_limite(semaine):
+    """Appelé dès que la case, la date ou l'heure change : l'effet est immédiat."""
+    if st.session_state.get(f"avec_limite_{semaine}"):
+        defaut = limite_par_defaut(semaine)
+        jour = st.session_state.get(f"jl_{semaine}", defaut.date())
+        heure = st.session_state.get(f"hl_{semaine}", defaut.time())
+        limite = dt.datetime.combine(jour, heure)
+    else:
+        limite = None
+    ecrire(
+        (
+            """INSERT INTO semaines (semaine, publiee, limite) VALUES (%s, FALSE, %s)
+               ON CONFLICT (semaine) DO UPDATE SET limite = EXCLUDED.limite""",
+            [(semaine, limite)],
+        )
+    )
+    flash("Date limite enregistrée" if limite else "Date limite retirée")
+
+
 def page_menus(semaine):
     existant = charger_menus(semaine)
     publiee, limite = etat_semaine(semaine)
     v = version()
 
-    # ---- Publication ----
+    # ---- Publication (chaque changement s'applique tout de suite) ----
     with st.container(border=True):
         st.markdown("**Publication aux entreprises**")
-        pub = st.toggle(
-            "Menus publiés (visibles et commandables par les entreprises)",
+        st.toggle(
+            "Publier les menus (les entreprises peuvent alors les voir et commander)",
             value=publiee,
-            key=f"pub_{semaine}_{v}",
+            key=f"pub_{semaine}",
+            on_change=changer_publication,
+            args=(semaine,),
         )
         avec_limite = st.checkbox(
             "Fixer une date limite de commande",
             value=limite is not None,
-            key=f"avec_limite_{semaine}_{v}",
+            key=f"avec_limite_{semaine}",
+            on_change=changer_limite,
+            args=(semaine,),
         )
-        nouvelle_limite = None
         if avec_limite:
-            defaut = (limite or dt.datetime.combine(semaine - dt.timedelta(days=1), dt.time(18, 0)))
+            defaut = limite or limite_par_defaut(semaine)
             d1, d2, _ = st.columns([1, 1, 2])
-            jour_l = d1.date_input("Date limite", value=defaut.date(), key=f"jl_{semaine}_{v}")
-            heure_l = d2.time_input(
-                "Heure limite", value=defaut.time().replace(second=0, microsecond=0), key=f"hl_{semaine}_{v}"
+            d1.date_input(
+                "Date limite",
+                value=defaut.date(),
+                key=f"jl_{semaine}",
+                on_change=changer_limite,
+                args=(semaine,),
             )
-            nouvelle_limite = dt.datetime.combine(jour_l, heure_l)
-
-        change = (pub != publiee) or (nouvelle_limite != limite)
-        if st.button("Mettre à jour la publication", disabled=not change):
-            if pub and not existant:
-                st.error("Enregistre d'abord au moins un menu avant de publier.")
-            else:
-                ecrire(
-                    (
-                        """INSERT INTO semaines (semaine, publiee, limite) VALUES (%s,%s,%s)
-                           ON CONFLICT (semaine)
-                           DO UPDATE SET publiee = EXCLUDED.publiee, limite = EXCLUDED.limite""",
-                        [(semaine, pub, nouvelle_limite)],
-                    )
-                )
-                apres_ecriture("Publication mise à jour")
+            d2.time_input(
+                "Heure limite",
+                value=defaut.time().replace(second=0, microsecond=0),
+                key=f"hl_{semaine}",
+                on_change=changer_limite,
+                args=(semaine,),
+            )
+        if publiee:
+            st.success("Publié. " + commandes_ouvertes(semaine)[1])
+        else:
+            st.info("Brouillon : les entreprises ne voient pas encore ces menus.")
 
     # ---- Menus ----
     st.write("")
@@ -599,7 +645,9 @@ def page_menus(semaine):
         )
         apres_ecriture("Menus repris de la semaine précédente")
 
-    if modifie:
+    if modifie and publiee:
+        st.warning("Modifications non enregistrées : les entreprises ne les voient pas encore.")
+    elif modifie:
         st.caption("Modifications non enregistrées.")
 
 
@@ -779,7 +827,7 @@ user = connecte()
 if user:
     message = st.session_state.pop("_flash", None)
     if message:
-        st.toast(message, icon="✅")
+        st.toast(message[0], icon=message[1])
 
     est_admin = user["role"] == "admin"
     titre, nav, quitter = st.columns([1.2, 3, 1.1])
